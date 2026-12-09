@@ -33,10 +33,175 @@
       box-shadow: 0 2px 10px rgba(0,0,0,0.15);
       font-weight: bold;
     }
+    .panel-wrap {
+      position: absolute;
+      z-index: 1000;
+      top: 60px;
+      left: 12px;
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .panel {
+      width: 300px;
+      background: white;
+      padding: 12px;
+      border-radius: 8px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.15);
+      transition: transform 0.25s ease, opacity 0.25s ease, width 0.25s ease, padding 0.25s ease;
+      overflow: hidden;
+    }
+    .panel.collapsed {
+      width: 0;
+      padding: 0;
+      opacity: 0;
+      pointer-events: none;
+      transform: translateX(-10px);
+    }
+    .toggle-btn {
+      border: none;
+      background: white;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.15);
+      border-radius: 8px;
+      padding: 10px 12px;
+      cursor: pointer;
+      font-weight: bold;
+    }
+    .panel h2 {
+      margin: 0 0 8px;
+      font-size: 16px;
+    }
+    .panel p {
+      margin: 0 0 10px;
+      font-size: 12px;
+      color: #444;
+    }
+    .panel label {
+      display: block;
+      font-size: 12px;
+      margin-top: 8px;
+    }
+    .panel input[type="text"],
+    .panel select {
+      width: 100%;
+      margin-top: 4px;
+      padding: 6px;
+    }
+    .panel button[type="submit"],
+    .search-row button {
+      margin-top: 12px;
+      width: 100%;
+      padding: 8px;
+      cursor: pointer;
+    }
+    .search-row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 6px;
+      margin-top: 4px;
+    }
+    .search-row button {
+      margin-top: 0;
+      width: auto;
+      padding: 6px 10px;
+    }
+    .coords {
+      font-size: 11px;
+      color: #666;
+      margin-top: 8px;
+    }
+    .hint {
+      font-size: 11px;
+      color: #666;
+      margin-top: 6px;
+    }
+        .suggestions {
+      list-style: none;
+      margin: 6px 0 0;
+      padding: 0;
+      border: 1px solid #ddd;
+      border-radius: 6px;
+      max-height: 180px;
+      overflow-y: auto;
+      display: none;
+    }
+    .suggestions li {
+      padding: 8px;
+      font-size: 12px;
+      cursor: pointer;
+      border-bottom: 1px solid #eee;
+    }
+    .suggestions li:last-child {
+      border-bottom: none;
+    }
+    .suggestions li:hover {
+      background: #f3f3f3;
+    }
   </style>
 </head>
 <body>
   <div class="header">Let's Play</div>
+
+  <div class="panel-wrap">
+    <button class="toggle-btn" id="toggle-panel" type="button">⟵</button>
+
+    <div class="panel" id="panel">
+      <h2>Dodaj aktywność</h2>
+      <p>Kliknij mapę albo wyszukaj adres.</p>
+
+      <label>
+        Szukaj adresu
+        <input type="text" id="address-query" placeholder="np. szkoła nr 1 Rzeszów" autocomplete="off" />
+      </label>
+      <ul class="suggestions" id="suggestions"></ul>
+      <div class="hint" id="search-hint"></div>
+
+      <form method="post" action="/activities" id="activity-form">
+        <label>
+          Tytuł
+          <input type="text" name="title" required />
+        </label>
+
+        <label>
+          Kategoria
+          <select name="category" required>
+            <option value="siatkówka">siatkówka</option>
+            <option value="football">football</option>
+            <option value="rower">rower</option>
+            <option value="bieganie">bieganie</option>
+            <option value="badminton">badminton</option>
+          </select>
+        </label>
+
+        <label>
+          Poziom
+          <select name="level" required>
+            <option value="początkujący">początkujący</option>
+            <option value="średni">średni</option>
+            <option value="zaawansowany">zaawansowany</option>
+            <option value="open">open</option>
+          </select>
+        </label>
+
+        <label>
+          Miejsce (opis)
+          <input type="text" name="place" id="place" required />
+        </label>
+
+        <label>
+          <input type="checkbox" name="is_free" checked />
+          Za darmo
+        </label>
+
+        <input type="hidden" name="lat" id="lat" required />
+        <input type="hidden" name="lng" id="lng" required />
+
+        <div class="coords" id="coords">Nie wybrano punktu na mapie</div>
+        <button type="submit">Zapisz</button>
+      </form>
+    </div>
+  </div>
+
   <div id="map"></div>
 
   <script
@@ -62,6 +227,188 @@
         ${activity.place}
       `;
       L.marker([activity.lat, activity.lng]).addTo(map).bindPopup(popup);
+    });
+
+    let selectedMarker = null;
+
+    function setSelectedPoint(lat, lng, placeText = null) {
+      document.getElementById("lat").value = Number(lat).toFixed(6);
+      document.getElementById("lng").value = Number(lng).toFixed(6);
+      document.getElementById("coords").textContent =
+        `Wybrano: ${Number(lat).toFixed(5)}, ${Number(lng).toFixed(5)}`;
+
+      if (placeText) {
+        document.getElementById("place").value = placeText;
+      }
+
+      if (selectedMarker) {
+        map.removeLayer(selectedMarker);
+      }
+      selectedMarker = L.marker([lat, lng]).addTo(map);
+      map.setView([lat, lng], 15);
+    }
+
+    map.on("click", (event) => {
+      const { lat, lng } = event.latlng;
+      setSelectedPoint(lat, lng);
+    });
+
+    document.getElementById("activity-form").addEventListener("submit", (event) => {
+      const lat = document.getElementById("lat").value;
+      const lng = document.getElementById("lng").value;
+      if (!lat || !lng) {
+        event.preventDefault();
+        alert("Najpierw kliknij punkt na mapie albo wyszukaj adres.");
+      }
+    });
+
+    // Zwijanie panelu
+    const panel = document.getElementById("panel");
+    const toggleBtn = document.getElementById("toggle-panel");
+
+    toggleBtn.addEventListener("click", () => {
+      panel.classList.toggle("collapsed");
+      const collapsed = panel.classList.contains("collapsed");
+      toggleBtn.textContent = collapsed ? "⟶" : "⟵";
+    });
+
+        const addressInput = document.getElementById("address-query");
+    const suggestionsEl = document.getElementById("suggestions");
+    const hint = document.getElementById("search-hint");
+    let searchTimeout = null;
+
+    function clearSuggestions() {
+      suggestionsEl.innerHTML = "";
+      suggestionsEl.style.display = "none";
+    }
+        function splitQueryAndCity(query) {
+      const words = query.trim().split(/\s+/);
+      if (words.length < 2) {
+        return { placeQuery: query, cityQuery: null };
+      }
+
+      // Ostatnie słowo traktujemy jako miasto: "szkoła podstawowa rzeszów"
+      const cityQuery = words[words.length - 1];
+      const placeQuery = words.slice(0, -1).join(" ");
+      return { placeQuery, cityQuery };
+    }
+
+    async function fetchCityBounds(cityQuery) {
+      const url = new URL("https://nominatim.openstreetmap.org/search");
+      url.searchParams.set("q", cityQuery);
+      url.searchParams.set("format", "json");
+      url.searchParams.set("limit", "1");
+      url.searchParams.set("countrycodes", "pl");
+
+      const response = await fetch(url.toString(), {
+        headers: { "Accept": "application/json" },
+      });
+      const results = await response.json();
+      if (!results.length || !results[0].boundingbox) {
+        return null;
+      }
+
+      // Nominatim boundingbox: [south, north, west, east]
+      const [south, north, west, east] = results[0].boundingbox;
+      return {
+        viewbox: `${west},${north},${east},${south}`,
+        cityName: results[0].display_name,
+      };
+    }
+
+    async function fetchSuggestions(query) {
+      const { placeQuery, cityQuery } = splitQueryAndCity(query);
+
+      const url = new URL("https://nominatim.openstreetmap.org/search");
+      url.searchParams.set("format", "json");
+      url.searchParams.set("limit", "8");
+      url.searchParams.set("addressdetails", "1");
+      url.searchParams.set("countrycodes", "pl");
+
+      if (cityQuery) {
+        // Lepiej: "szkoła podstawowa, Rzeszów"
+        url.searchParams.set("q", `${placeQuery}, ${cityQuery}`);
+
+        const city = await fetchCityBounds(cityQuery);
+        if (city) {
+          url.searchParams.set("viewbox", city.viewbox);
+          url.searchParams.set("bounded", "1"); // tylko w granicach miasta
+        }
+      } else {
+        url.searchParams.set("q", query);
+      }
+
+      const response = await fetch(url.toString(), {
+        headers: { "Accept": "application/json" },
+      });
+      const results = await response.json();
+
+      // Dodatkowy filtr: nazwa wyniku ma zawierać miasto
+      if (!cityQuery) {
+        return results;
+      }
+
+      const cityLower = cityQuery.toLowerCase();
+      const filtered = results.filter((item) =>
+        (item.display_name || "").toLowerCase().includes(cityLower)
+      );
+
+      return filtered.length ? filtered : results;
+    }
+
+    function showSuggestions(results) {
+      suggestionsEl.innerHTML = "";
+
+      if (!results.length) {
+        hint.textContent = "Brak podpowiedzi w tym mieście. Doprecyzuj nazwę.";
+        clearSuggestions();
+        return;
+      }
+
+      results.forEach((item) => {
+        const li = document.createElement("li");
+        li.textContent = item.display_name;
+        li.addEventListener("click", () => {
+          const lat = parseFloat(item.lat);
+          const lng = parseFloat(item.lon);
+          setSelectedPoint(lat, lng, item.display_name);
+          addressInput.value = item.display_name;
+          hint.textContent = "Wybrano miejsce.";
+          clearSuggestions();
+        });
+        suggestionsEl.appendChild(li);
+      });
+
+      suggestionsEl.style.display = "block";
+      hint.textContent = "";
+    }
+
+        addressInput.addEventListener("input", () => {
+      const query = addressInput.value.trim();
+      clearTimeout(searchTimeout);
+
+      if (query.length < 3) {
+        hint.textContent = "";
+        clearSuggestions();
+        return;
+      }
+
+      hint.textContent = "Szukam...";
+      searchTimeout = setTimeout(async () => {
+        try {
+          const results = await fetchSuggestions(query);
+          showSuggestions(results);
+        } catch (error) {
+          hint.textContent = "Błąd wyszukiwania.";
+          clearSuggestions();
+        }
+      }, 450);
+    });
+
+    document.addEventListener("click", (event) => {
+      if (!event.target.closest("#address-query") && !event.target.closest("#suggestions")) {
+        clearSuggestions();
+      }
     });
   </script>
 </body>

@@ -1,9 +1,13 @@
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from sqlalchemy.orm import Session
+
+from database import Base, engine, get_db
+from models import Activity
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -13,7 +17,6 @@ templates = Jinja2Templates(directory=BASE_DIR / "templates")
 
 DEMO_ACTIVITIES = [
     {
-        "id": 1,
         "title": "Siatkówka — brakuje 1 osoby",
         "category": "siatkówka",
         "level": "średni",
@@ -23,7 +26,6 @@ DEMO_ACTIVITIES = [
         "place": "Warszawa, boisko Agrykola",
     },
     {
-        "id": 2,
         "title": "Wspólna przejażdżka rowerowa",
         "category": "rower",
         "level": "open",
@@ -33,7 +35,6 @@ DEMO_ACTIVITIES = [
         "place": "Kraków, Błonia",
     },
     {
-        "id": 3,
         "title": "Football 5v5",
         "category": "football",
         "level": "początkujący",
@@ -43,7 +44,6 @@ DEMO_ACTIVITIES = [
         "place": "Wrocław, orlik",
     },
     {
-        "id": 4,
         "title": "Bieganie w parku",
         "category": "bieganie",
         "level": "open",
@@ -53,7 +53,6 @@ DEMO_ACTIVITIES = [
         "place": "Gdańsk, Park Oliwski",
     },
     {
-        "id": 5,
         "title": "Badminton — szukam partnera",
         "category": "badminton",
         "level": "średni",
@@ -65,10 +64,41 @@ DEMO_ACTIVITIES = [
 ]
 
 
+@app.on_event("startup")
+def on_startup() -> None:
+    Base.metadata.create_all(bind=engine)
+
+    db = next(get_db())
+    try:
+        if db.query(Activity).count() == 0:
+            for item in DEMO_ACTIVITIES:
+                db.add(Activity(**item))
+            db.commit()
+    finally:
+        db.close()
+
+
 @app.get("/", response_class=HTMLResponse)
-async def map_home(request: Request) -> HTMLResponse:
+async def map_home(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> HTMLResponse:
+    activities = db.query(Activity).all()
+    activities_data = [
+        {
+            "id": activity.id,
+            "title": activity.title,
+            "category": activity.category,
+            "level": activity.level,
+            "is_free": activity.is_free,
+            "lat": activity.lat,
+            "lng": activity.lng,
+            "place": activity.place,
+        }
+        for activity in activities
+    ]
     return templates.TemplateResponse(
         request,
         "map.html",
-        {"activities": DEMO_ACTIVITIES},
+        {"activities": activities_data},
     )
