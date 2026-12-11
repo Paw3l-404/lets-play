@@ -10,138 +10,59 @@
     integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
     crossorigin=""
   />
-  <style>
-    * { box-sizing: border-box; }
-    html, body {
-      margin: 0;
-      height: 100%;
-      font-family: Arial, Helvetica, sans-serif;
-    }
-    #map {
-      width: 100%;
-      height: 100%;
-    }
-    .header {
-      position: absolute;
-      z-index: 1000;
-      top: 12px;
-      left: 50%;
-      transform: translateX(-50%);
-      background: white;
-      padding: 8px 14px;
-      border-radius: 8px;
-      box-shadow: 0 2px 10px rgba(0,0,0,0.15);
-      font-weight: bold;
-    }
-    .panel-wrap {
-      position: absolute;
-      z-index: 1000;
-      top: 60px;
-      left: 12px;
-      display: flex;
-      align-items: flex-start;
-      gap: 8px;
-    }
-    .panel {
-      width: 300px;
-      background: white;
-      padding: 12px;
-      border-radius: 8px;
-      box-shadow: 0 2px 10px rgba(0,0,0,0.15);
-      transition: transform 0.25s ease, opacity 0.25s ease, width 0.25s ease, padding 0.25s ease;
-      overflow: hidden;
-    }
-    .panel.collapsed {
-      width: 0;
-      padding: 0;
-      opacity: 0;
-      pointer-events: none;
-      transform: translateX(-10px);
-    }
-    .toggle-btn {
-      border: none;
-      background: white;
-      box-shadow: 0 2px 10px rgba(0,0,0,0.15);
-      border-radius: 8px;
-      padding: 10px 12px;
-      cursor: pointer;
-      font-weight: bold;
-    }
-    .panel h2 {
-      margin: 0 0 8px;
-      font-size: 16px;
-    }
-    .panel p {
-      margin: 0 0 10px;
-      font-size: 12px;
-      color: #444;
-    }
-    .panel label {
-      display: block;
-      font-size: 12px;
-      margin-top: 8px;
-    }
-    .panel input[type="text"],
-    .panel select {
-      width: 100%;
-      margin-top: 4px;
-      padding: 6px;
-    }
-    .panel button[type="submit"],
-    .search-row button {
-      margin-top: 12px;
-      width: 100%;
-      padding: 8px;
-      cursor: pointer;
-    }
-    .search-row {
-      display: grid;
-      grid-template-columns: 1fr auto;
-      gap: 6px;
-      margin-top: 4px;
-    }
-    .search-row button {
-      margin-top: 0;
-      width: auto;
-      padding: 6px 10px;
-    }
-    .coords {
-      font-size: 11px;
-      color: #666;
-      margin-top: 8px;
-    }
-    .hint {
-      font-size: 11px;
-      color: #666;
-      margin-top: 6px;
-    }
-        .suggestions {
-      list-style: none;
-      margin: 6px 0 0;
-      padding: 0;
-      border: 1px solid #ddd;
-      border-radius: 6px;
-      max-height: 180px;
-      overflow-y: auto;
-      display: none;
-    }
-    .suggestions li {
-      padding: 8px;
-      font-size: 12px;
-      cursor: pointer;
-      border-bottom: 1px solid #eee;
-    }
-    .suggestions li:last-child {
-      border-bottom: none;
-    }
-    .suggestions li:hover {
-      background: #f3f3f3;
-    }
-  </style>
+    <link rel="stylesheet" href="/static/style.css" />
+
+  
 </head>
 <body>
-  <div class="header">Let's Play</div>
+  <div class="header">
+    <span>Let's Play</span>
+    <span class="header-auth">
+      {% if user %}
+        {{ user.username }}
+        <form method="post" action="/logout" style="display:inline;">
+          <button type="submit">Wyloguj</button>
+        </form>
+      {% else %}
+        <a href="/login">Zaloguj</a>
+        <a href="/register">Rejestracja</a>
+      {% endif %}
+    </span>
+  </div>    <div class="filters" id="filters">
+    <label>
+      Kategoria
+      <select id="filter-category">
+        <option value="">wszystkie</option>
+        <option value="siatkówka">siatkówka</option>
+        <option value="football">football</option>
+        <option value="rower">rower</option>
+        <option value="bieganie">bieganie</option>
+        <option value="badminton">badminton</option>
+      </select>
+    </label>
 
+    <label>
+      Poziom
+      <select id="filter-level">
+        <option value="">wszystkie</option>
+        <option value="początkujący">początkujący</option>
+        <option value="średni">średni</option>
+        <option value="zaawansowany">zaawansowany</option>
+        <option value="open">open</option>
+      </select>
+    </label>
+
+    <label>
+      Cena
+      <select id="filter-price">
+        <option value="">wszystkie</option>
+        <option value="free">za darmo</option>
+        <option value="paid">płatne</option>
+      </select>
+    </label>
+
+    <button type="button" id="clear-filters">Wyczyść</button>
+  </div>
   <div class="panel-wrap">
     <button class="toggle-btn" id="toggle-panel" type="button">⟵</button>
 
@@ -219,14 +140,57 @@
       attribution: "&copy; OpenStreetMap",
     }).addTo(map);
 
-    activities.forEach((activity) => {
-      const price = activity.is_free ? "za darmo" : "płatne";
+        const markersLayer = L.layerGroup().addTo(map);
+    let activityMarkers = [];
+
+    function priceLabel(isFree) {
+      return isFree ? "za darmo" : "płatne";
+    }
+
+    function createMarker(activity) {
       const popup = `
         <strong>${activity.title}</strong><br>
-        ${activity.category} · ${activity.level} · ${price}<br>
+        ${activity.category} · ${activity.level} · ${priceLabel(activity.is_free)}<br>
         ${activity.place}
       `;
-      L.marker([activity.lat, activity.lng]).addTo(map).bindPopup(popup);
+      return L.marker([activity.lat, activity.lng]).bindPopup(popup);
+    }
+
+    function renderMarkers(list) {
+      markersLayer.clearLayers();
+      activityMarkers = list.map((activity) => {
+        const marker = createMarker(activity);
+        marker.addTo(markersLayer);
+        return marker;
+      });
+    }
+
+    function applyFilters() {
+      const category = document.getElementById("filter-category").value;
+      const level = document.getElementById("filter-level").value;
+      const price = document.getElementById("filter-price").value;
+
+      const filtered = activities.filter((activity) => {
+        if (category && activity.category !== category) return false;
+        if (level && activity.level !== level) return false;
+        if (price === "free" && !activity.is_free) return false;
+        if (price === "paid" && activity.is_free) return false;
+        return true;
+      });
+
+      renderMarkers(filtered);
+    }
+
+    renderMarkers(activities);
+
+    document.getElementById("filter-category").addEventListener("change", applyFilters);
+    document.getElementById("filter-level").addEventListener("change", applyFilters);
+    document.getElementById("filter-price").addEventListener("change", applyFilters);
+    document.getElementById("clear-filters").addEventListener("click", () => {
+      document.getElementById("filter-category").value = "";
+      document.getElementById("filter-level").value = "";
+      document.getElementById("filter-price").value = "";
+      applyFilters();
     });
 
     let selectedMarker = null;
