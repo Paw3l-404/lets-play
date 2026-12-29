@@ -21,6 +21,7 @@
       {% if user %}
         {{ user.username }}
         <form method="post" action="/logout" style="display:inline;">
+                    <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
           <button type="submit">Wyloguj</button>
         </form>
       {% else %}
@@ -78,6 +79,8 @@
       <div class="hint" id="search-hint"></div>
 
       <form method="post" action="/activities" id="activity-form">
+                <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+
         <label>
           Tytuł
           <input type="text" name="title" required />
@@ -148,11 +151,14 @@
     }
 
     function createMarker(activity) {
-      const popup = `
-        <strong>${activity.title}</strong><br>
-        ${activity.category} · ${activity.level} · ${priceLabel(activity.is_free)}<br>
-        ${activity.place}
-      `;
+      const popup = document.createElement("div");
+      const title = document.createElement("strong");
+      title.textContent = activity.title;
+      popup.append(
+        title, document.createElement("br"),
+        `${activity.category} · ${activity.level} · ${priceLabel(activity.is_free)}`,
+        document.createElement("br"), activity.place
+      );
       return L.marker([activity.lat, activity.lng]).bindPopup(popup);
     }
 

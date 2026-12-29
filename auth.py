@@ -21,7 +21,8 @@ def validate_password(password: str) -> list[str]:
         errors.append("Hasło musi zawierać przynajmniej 1 literę.")
     if not re.search(r"\d", password):
         errors.append("Hasło musi zawierać przynajmniej 1 cyfrę.")
-
+    if len(password.encode()) > 72:
+        errors.append("Hasło jest za długie (maks. 72 bajty).")
     return errors
 
 
