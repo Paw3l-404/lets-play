@@ -13,13 +13,17 @@ from dotenv import load_dotenv
 
 from auth import hash_password, validate_password, verify_password, pwd_context
 from database import Base, engine, get_db
-from models import Activity, User
+from activities import router as activities_router
+from datetime import timedelta
+from models import Activity, User, Participation, now_pl
 from security import (add_attempt, check_csrf, client_ip, csrf_token,
                       log_event, too_many)
-
+from security import get_current_user
+ 
 BASE_DIR = Path(__file__).resolve().parent
 
 app = FastAPI(title="Let's Play")
+app.include_router(activities_router) 
 load_dotenv(BASE_DIR / ".env")
 app.add_middleware(
     SessionMiddleware,
@@ -83,15 +87,6 @@ DEMO_ACTIVITIES = [
 ]
 
 
-def get_current_user(request: Request, db: Session) -> User | None:
-    user_id = request.session.get("user_id")
-    if not user_id:
-        return None
-    user = db.get(User, user_id)
-    if not user or not user.is_active or user.session_version != request.session.get("ver"):
-        return None
-    return user
-
 def start_session(request: Request, user: User) -> None:
     request.session.clear()
     request.session["user_id"] = user.id
@@ -113,34 +108,34 @@ def on_startup() -> None:
 
 
 @app.get("/", response_class=HTMLResponse)
-async def map_home(
-    request: Request,
-    db: Session = Depends(get_db),
-) -> HTMLResponse:
-    activities = db.query(Activity).all()
-    activities_data = [
-        {
-            "id": activity.id,
-            "title": activity.title,
-            "category": activity.category,
-            "level": activity.level,
-            "is_free": activity.is_free,
-            "lat": activity.lat,
-            "lng": activity.lng,
-            "place": activity.place,
-        }
-        for activity in activities
-    ]
+def map_home(request: Request, db: Session = Depends(get_db)):
     user = get_current_user(request, db)
-    return templates.TemplateResponse(
-        request,
-        "map.html",
-        {
-            "activities": activities_data,
-            "user": user,
-        },
-    )
+    uid = user.id if user else None
+    rows = db.query(Activity).filter(
+        Activity.starts_at > now_pl(), Activity.is_cancelled.is_(False)).all()
+    data = [{
+        "id": a.id, "title": a.title, "category": a.category, "level": a.level,
+        "is_free": a.is_free, "lat": a.lat, "lng": a.lng, "place": a.place,
+        "starts": a.starts_at.isoformat(), "max": a.max_participants,
+        "taken": len(a.participations),
+        "joined": any(p.user_id == uid for p in a.participations),
+        "mine": uid is not None and a.organizer_id == uid,
+    } for a in rows]
+    return templates.TemplateResponse(request, "map.html", {"activities": data, "user": user})
 
+
+@app.get("/history", response_class=HTMLResponse)
+def history(request: Request, db: Session = Depends(get_db)):
+    user = get_current_user(request, db)
+    if not user:
+        return RedirectResponse("/login", status_code=303)
+    past = db.query(Activity).filter(
+        Activity.starts_at <= now_pl(), Activity.is_cancelled.is_(False)
+    ).order_by(Activity.starts_at.desc())
+    return templates.TemplateResponse(request, "history.html", {
+        "organized": past.filter(Activity.organizer_id == user.id).all(),
+        "joined": past.join(Participation).filter(Participation.user_id == user.id).all(),
+    })
 
 @app.get("/register", response_class=HTMLResponse)
 async def register_page(request: Request) -> HTMLResponse:
@@ -240,36 +235,3 @@ def logout(request: Request, db: Session = Depends(get_db)):
     request.session.clear()
     return RedirectResponse("/", status_code=303)
 
-@app.post("/activities", dependencies=[Depends(check_csrf)])
-async def create_activity(
-    request: Request,
-    title: str = Form(...),
-    category: str = Form(...),
-    level: str = Form(...),
-    place: str = Form(...),
-    lat: float = Form(...),
-    lng: float = Form(...),
-    is_free: str | None = Form(None),
-    db: Session = Depends(get_db),
-):
-    user = get_current_user(request, db)
-    if not user:
-        title, place = title.strip(), place.strip()[:200]
-    if (not 3 <= len(title) <= 200 or not place
-            or category not in CATEGORIES or level not in LEVELS
-            or not (49 <= lat <= 55 and 14 <= lng <= 24.2)):
-        raise HTTPException(400, "Niepoprawne dane aktywności.")
-
-    activity = Activity(
-        title=title.strip(),
-        category=category.strip(),
-        level=level.strip(),
-        place=place.strip(),
-        lat=lat,
-        lng=lng,
-        is_free=is_free == "on",
-        organizer_id=user.id,
-    )
-    db.add(activity)
-    db.commit()
-    return RedirectResponse(url="/", status_code=303)

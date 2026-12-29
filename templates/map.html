@@ -17,6 +17,9 @@
 <body>
   <div class="header">
     <span>Let's Play</span>
+    <button type="button" id="mode-join">Uczestniczę</button>
+    <button type="button" id="mode-org">Organizuję</button>
+    {% if user %}<a href="/history">Historia</a>{% endif %}
     <span class="header-auth">
       {% if user %}
         {{ user.username }}
@@ -29,7 +32,8 @@
         <a href="/register">Rejestracja</a>
       {% endif %}
     </span>
-  </div>    <div class="filters" id="filters">
+  </div>    
+  <div class="filters" id="filters">
     <label>
       Kategoria
       <select id="filter-category">
@@ -61,7 +65,8 @@
         <option value="paid">płatne</option>
       </select>
     </label>
-
+    <label>Dzień <input type="date" id="filter-date"></label>
+    <label>Tylko moje zapisy <input type="checkbox" id="filter-joined"></label>
     <button type="button" id="clear-filters">Wyczyść</button>
   </div>
   <div class="panel-wrap">
@@ -112,6 +117,10 @@
           <input type="text" name="place" id="place" required />
         </label>
 
+                <label>Data i godzina <input type="datetime-local" name="starts_at" required></label>
+        <label>Liczba miejsc (bez Ciebie)
+          <input type="number" name="max_participants" min="1" max="100" value="5" required></label>
+
         <label>
           <input type="checkbox" name="is_free" checked />
           Za darmo
@@ -150,25 +159,54 @@
       return isFree ? "za darmo" : "płatne";
     }
 
-    function createMarker(activity) {
-      const popup = document.createElement("div");
-      const title = document.createElement("strong");
-      title.textContent = activity.title;
-      popup.append(
-        title, document.createElement("br"),
-        `${activity.category} · ${activity.level} · ${priceLabel(activity.is_free)}`,
-        document.createElement("br"), activity.place
-      );
-      return L.marker([activity.lat, activity.lng]).bindPopup(popup);
+  let mode = "join";
+    const csrfToken = {{ csrf_token(request) | tojson }};
+    const isUpcoming = (a) => new Date(a.starts) > new Date();
+
+    function postButton(label, url) {
+      const form = document.createElement("form");
+      form.method = "post";
+      form.action = url;
+      const token = document.createElement("input");
+      token.type = "hidden";
+      token.name = "csrf";
+      token.value = csrfToken;
+      const button = document.createElement("button");
+      button.textContent = label;
+      form.append(token, button);
+      return form;
     }
 
-    function renderMarkers(list) {
-      markersLayer.clearLayers();
-      activityMarkers = list.map((activity) => {
-        const marker = createMarker(activity);
-        marker.addTo(markersLayer);
-        return marker;
-      });
+    function createMarker(a) {
+      const popup = document.createElement("div");
+      const lines = [a.title, new Date(a.starts).toLocaleString("pl-PL"),
+        `${a.category} · ${a.level} · ${priceLabel(a.is_free)}`, a.place,
+        `Zapisani: ${a.taken}/${a.max}`];
+      lines.forEach((text) => popup.append(text, document.createElement("br")));
+      const url = `/activities/${a.id}`;
+      if (a.mine) {
+        if (mode === "org") popup.append(postButton("Odwołaj", `${url}/cancel`));
+        else popup.append("To Twoje wydarzenie");
+      } else if (a.joined) popup.append(postButton("Zrezygnuj", `${url}/leave`));
+      else if (a.taken >= a.max) popup.append("Brak miejsc");
+      else popup.append(postButton("Zapisz się", `${url}/join`));
+      return L.marker([a.lat, a.lng]).bindPopup(popup);
+    }
+
+    function applyFilters() {
+      const value = (id) => document.getElementById(id).value;
+      const category = value("filter-category"), level = value("filter-level");
+      const price = value("filter-price"), day = value("filter-date");
+      const onlyJoined = document.getElementById("filter-joined").checked;
+
+      renderMarkers(activities.filter((a) =>
+        isUpcoming(a)
+        && (mode === "join" || a.mine)
+        && (!category || a.category === category)
+        && (!level || a.level === level)
+        && (!price || a.is_free === (price === "free"))
+        && (!day || a.starts.startsWith(day))
+        && (mode === "org" || !onlyJoined || a.joined)));
     }
 
     function applyFilters() {
@@ -187,7 +225,6 @@
       renderMarkers(filtered);
     }
 
-    renderMarkers(activities);
 
     document.getElementById("filter-category").addEventListener("change", applyFilters);
     document.getElementById("filter-level").addEventListener("change", applyFilters);
@@ -219,6 +256,7 @@
     }
 
     map.on("click", (event) => {
+      if (mode !== "org") return;
       const { lat, lng } = event.latlng;
       setSelectedPoint(lat, lng);
     });
@@ -380,6 +418,31 @@
         clearSuggestions();
       }
     });
+
+        function setMode(next) {
+      mode = next;
+      document.querySelector(".panel-wrap").style.display = mode === "org" ? "flex" : "none";
+      document.getElementById("mode-join").disabled = mode === "join";
+      document.getElementById("mode-org").disabled = mode === "org";
+      if (selectedMarker) map.removeLayer(selectedMarker);
+      applyFilters();
+    }
+    document.getElementById("mode-join").addEventListener("click", () => setMode("join"));
+    document.getElementById("mode-org").addEventListener("click", () => setMode("org"));
+    document.getElementById("filter-date").addEventListener("change", applyFilters);
+    document.getElementById("filter-joined").addEventListener("change", applyFilters);
+    document.getElementById("clear-filters").addEventListener("click", () => {
+      document.getElementById("filter-date").value = "";
+      document.getElementById("filter-joined").checked = false;
+      applyFilters();
+    });
+    let upcomingCount = activities.filter(isUpcoming).length;
+    setInterval(() => {   // usuwa z mapy wydarzenia, które właśnie się zaczęły
+      const n = activities.filter(isUpcoming).length;
+      if (n !== upcomingCount) { upcomingCount = n; applyFilters(); }
+    }, 30000);
+    setMode("join");
+
   </script>
 </body>
 </html>

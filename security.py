@@ -2,12 +2,25 @@ import secrets
 import time
 from collections import defaultdict
 
-from fastapi import Form, HTTPException, Request
+from fastapi import Form, HTTPException, Request, Depends
+from models import AuditLog, User
+from database import get_db
 
-from models import AuditLog
 
 _attempts: dict[str, list[float]] = defaultdict(list)
 
+def get_current_user(request: Request, db) -> User | None:
+    user = db.get(User, request.session.get("user_id") or 0)
+    if not user or not user.is_active or user.session_version != request.session.get("ver"):
+        return None
+    return user
+
+
+def require_user(request: Request, db=Depends(get_db)) -> User:
+    user = get_current_user(request, db)
+    if not user:
+        raise HTTPException(303, headers={"Location": "/login"})
+    return user
 
 def csrf_token(request: Request) -> str:
     if "csrf" not in request.session:
