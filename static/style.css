@@ -250,3 +250,27 @@ html, body {
 .header-auth button {
   margin-left: 8px;
 }
+
+.map-page { display: flex; flex-direction: column; height: 100dvh; }
+.map-page .header,
+.map-page .filters {
+  position: static; transform: none; display: flex; flex-wrap: wrap;
+  justify-content: center; gap: 8px; padding: 8px; border-radius: 0;
+}
+.stage { position: relative; flex: 1; min-height: 0; }
+.map-page .panel-wrap { top: 8px; bottom: 8px; left: 54px; pointer-events: none; }
+.map-page .panel-wrap > * { pointer-events: auto; }
+.map-page .panel { max-height: 100%; overflow-y: auto; }
+.map-page .panel.collapsed { pointer-events: none; }
+
+@media (max-width: 600px) {
+  .map-page .filters { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; }
+  .map-page .filters > * { flex-shrink: 0; }
+  .map-page .panel-wrap {
+    top: auto; left: 8px; right: 8px; height: 65%;
+    flex-direction: column; justify-content: flex-end;
+  }
+  .map-page .panel { width: 100%; min-height: 0; }
+  .map-page .panel.collapsed { display: none; }
+  .map-page .toggle-btn { align-self: flex-start; }
+}

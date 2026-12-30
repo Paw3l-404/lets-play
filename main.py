@@ -19,11 +19,13 @@ from models import Activity, User, Participation, now_pl
 from security import (add_attempt, check_csrf, client_ip, csrf_token,
                       log_event, too_many)
 from security import get_current_user
+from realtime import router as realtime_router
  
 BASE_DIR = Path(__file__).resolve().parent
 
 app = FastAPI(title="Let's Play")
 app.include_router(activities_router) 
+app.include_router(realtime_router)
 load_dotenv(BASE_DIR / ".env")
 app.add_middleware(
     SessionMiddleware,
@@ -107,13 +109,12 @@ def on_startup() -> None:
         db.close()
 
 
-@app.get("/", response_class=HTMLResponse)
-def map_home(request: Request, db: Session = Depends(get_db)):
-    user = get_current_user(request, db)
+def activity_data(db: Session, user: User | None) -> list[dict]:
     uid = user.id if user else None
     rows = db.query(Activity).filter(
-        Activity.starts_at > now_pl(), Activity.is_cancelled.is_(False)).all()
-    data = [{
+        Activity.starts_at > now_pl(), Activity.is_cancelled.is_(False)
+    ).order_by(Activity.id).all()
+    return [{
         "id": a.id, "title": a.title, "category": a.category, "level": a.level,
         "is_free": a.is_free, "lat": a.lat, "lng": a.lng, "place": a.place,
         "starts": a.starts_at.isoformat(), "max": a.max_participants,
@@ -121,7 +122,18 @@ def map_home(request: Request, db: Session = Depends(get_db)):
         "joined": any(p.user_id == uid for p in a.participations),
         "mine": uid is not None and a.organizer_id == uid,
     } for a in rows]
-    return templates.TemplateResponse(request, "map.html", {"activities": data, "user": user})
+
+
+@app.get("/", response_class=HTMLResponse)
+def map_home(request: Request, db: Session = Depends(get_db)):
+    user = get_current_user(request, db)
+    return templates.TemplateResponse(
+        request, "map.html", {"activities": activity_data(db, user), "user": user})
+
+
+@app.get("/api/activities")
+def api_activities(request: Request, db: Session = Depends(get_db)):
+    return activity_data(db, get_current_user(request, db))
 
 
 @app.get("/history", response_class=HTMLResponse)

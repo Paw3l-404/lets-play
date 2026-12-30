@@ -14,7 +14,7 @@
 
   
 </head>
-<body>
+<body class="map-page">
   <div class="header">
     <span>Let's Play</span>
     <button type="button" id="mode-join">Uczestniczę</button>
@@ -69,6 +69,7 @@
     <label>Tylko moje zapisy <input type="checkbox" id="filter-joined"></label>
     <button type="button" id="clear-filters">Wyczyść</button>
   </div>
+  <div class="stage"></div>
   <div class="panel-wrap">
     <button class="toggle-btn" id="toggle-panel" type="button">⟵</button>
 
@@ -135,7 +136,9 @@
     </div>
   </div>
 
-  <div id="map"></div>
+  <div id="map">
+    </div>
+  </div>
 
   <script
     src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
@@ -209,22 +212,17 @@
         && (mode === "org" || !onlyJoined || a.joined)));
     }
 
-    function applyFilters() {
-      const category = document.getElementById("filter-category").value;
-      const level = document.getElementById("filter-level").value;
-      const price = document.getElementById("filter-price").value;
-
-      const filtered = activities.filter((activity) => {
-        if (category && activity.category !== category) return false;
-        if (level && activity.level !== level) return false;
-        if (price === "free" && !activity.is_free) return false;
-        if (price === "paid" && activity.is_free) return false;
-        return true;
+     let openId = null;
+    function renderMarkers(list) {
+      const keep = openId;
+      markersLayer.clearLayers();
+      list.forEach((a) => {
+        const marker = createMarker(a).addTo(markersLayer);
+        marker.on("popupopen", () => (openId = a.id));
+        marker.on("popupclose", () => (openId = null));
+        if (a.id === keep) marker.openPopup();
       });
-
-      renderMarkers(filtered);
     }
-
 
     document.getElementById("filter-category").addEventListener("change", applyFilters);
     document.getElementById("filter-level").addEventListener("change", applyFilters);
@@ -442,6 +440,23 @@
       if (n !== upcomingCount) { upcomingCount = n; applyFilters(); }
     }, 30000);
     setMode("join");
+
+        async function refreshActivities() {
+      if (document.hidden) return;   // nie odpytuj z ukrytej karty
+      try {
+        const res = await fetch("/api/activities", { cache: "no-store" });
+        if (!res.ok) return;
+        const fresh = await res.json();
+        if (JSON.stringify(fresh) !== JSON.stringify(activities)) {
+          activities.splice(0, activities.length, ...fresh);
+          applyFilters();
+        }
+      } catch {}   // brak sieci: spróbujemy za 10 s
+    }
+    setInterval(refreshActivities, 10000);
+    document.addEventListener("visibilitychange", refreshActivities);
+    new ResizeObserver(() => map.invalidateSize()).observe(document.getElementById("map"));
+    
 
   </script>
 </body>
